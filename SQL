@@ -1,12 +1,10 @@
--- 1. Tabela de Usuários (ID precisa ser chave primária para os relacionamentos)
 CREATE TABLE usuario(
     id_user INT PRIMARY KEY,
     nome VARCHAR(100),
-    senha VARCHAR(20),
+    senha VARCHAR(255),
     cargo VARCHAR(19)
 );
 
--- 2. Tabela Cliente
 CREATE TABLE cliente(
     id_cliente INT PRIMARY KEY,
     nome VARCHAR(100) NOT NULL,
@@ -15,6 +13,13 @@ CREATE TABLE cliente(
 );
 
 -- 3. Tabelas de Cargos (Herdam de Usuario)
+CREATE TABLE gestor(
+    id_gestor INT PRIMARY KEY,
+    usuario INT NOT NULL,
+    nome VARCHAR(100),
+    CONSTRAINT fk_usuario_estoque FOREIGN KEY (usuario) REFERENCES usuario(id_user)
+);
+
 CREATE TABLE estoquista(
     id_estoquista INT PRIMARY KEY,
     usuario INT NOT NULL,
@@ -37,26 +42,36 @@ CREATE TABLE financeiro(
     CONSTRAINT fk_usuario_fin FOREIGN KEY (usuario) REFERENCES usuario(id_user)
 );
 
--- 4. Tabelas de Produtos e Vendas
+CREATE TABLE public.entregadores ( 
+id_entregador integer PRIMARY KEY, 
+nome character varying(85) NOT NULL UNIQUE,
+disponibilidade BOOLEAN 
+); 
+
 CREATE TABLE produto_rotativo(
     id_estoque INT PRIMARY KEY,
     nome_prod VARCHAR(85),
     quantidade INT NOT NULL,
     tipo_prod VARCHAR(35) NOT NULL,
-    cor VARCHAR(25) NOT NULL,
-    tamanho VARCHAR(15) NOT NULL,
+    tamanho VARCHAR(100) NOT NULL,
     marca VARCHAR(45) NOT NULL,
     encaixe VARCHAR(18) NOT NULL,
-    volumepcaixa NUMERIC,
-    preco DECIMAL(10,2) NOT NULL
+    preco DECIMAL(10,2) NOT NULL,
+    volumepcaixa NUMERIC
 );
 
-CREATE TABLE produto_fixo(
-    id_estoque INT PRIMARY KEY,
-    nome_prod VARCHAR(85),
-    quantidade INT NOT NULL,
-    volumepcaixa NUMERIC,
-    preco DECIMAL(10,2) NOT NULL
+CREATE TABLE public.produto_fixo (
+    id_insumo integer PRIMARY KEY,
+    nome_insumo VARCHAR(85) NOT NULL,
+    quantidade integer NOT NULL DEFAULT 0,
+    categoria_material VARCHAR(40) NOT NULL, -- ex: 'Manta', 'Cola', 'Silicone/Selante', 'Bucha/Parafuso', 'Espaçador', 'Ferramenta'
+    tamanho VARCHAR(100) NOT NULL,                     -- ex: '6mm', '4kg', '400ml', '8mm', '15m'
+    unidade_medida VARCHAR(15) NOT NULL,     -- ex: 'ROLO', 'TUBO', 'PACOTE', 'UN', 'METRO'
+    marca VARCHAR(45) NOT NULL,
+    aplicacao_superficie VARCHAR (60) NOT NULL,        -- ex: 'Contrapiso/Click', 'Alvenaria/Drywall', 'Madeira/MDF'
+    rendimento_aprox VARCHAR(40) NOT NULL,            -- ex: '20m²/rolo', '3m²/kg'
+    preco numeric(10,2) NOT NULL DEFAULT 0.00,
+    volume_p_caixa numeric(10,2)
 );
 
 CREATE TABLE item_pedido(
@@ -64,6 +79,10 @@ CREATE TABLE item_pedido(
     quantidade INT NOT NULL,
     preco_unitario NUMERIC(10,2),
     estoque INT NOT NULL,
+    pedido INT NOT NULL,
+    tipo_produto VARCHAR (20) NOT NULL,
+    CONSTRAINT fk_pedido_item FOREIGN KEY (pedido)
+REFERENCES pedido(id_pedido)
     CONSTRAINT fk_estoque_item FOREIGN KEY (estoque) REFERENCES produto_rotativo(id_estoque)
 );
 
@@ -76,7 +95,10 @@ CREATE TABLE pedido(
     data_pedido DATE,
     valor_total DECIMAL(10,2) NOT NULL,
     comprimento INT,
-    nomeMaterial VARCHAR(200),
+    nomematerial TEXT[],
+    idmaterial INTEGER[],
+    qtdmaterial INTEGER[],
+    tipo_atendimento VARCHAR(20),    
     CONSTRAINT fk_vendedor FOREIGN KEY (vendedor) REFERENCES vendedor(id_vendedor),
     CONSTRAINT fk_cliente FOREIGN KEY (cliente) REFERENCES cliente(id_cliente)
 );
@@ -88,42 +110,39 @@ CREATE TABLE agendamento(
     status_cor VARCHAR(15),
     pedido INT NOT NULL,
     cliente INT NOT NULL,
-    CONSTRAINT fk_cliente FOREIGN KEY (cliente) REFERENCES cliente(id_cliente)
-    CONSTRAINT fk_pedido FOREIGN KEY (pedido) REFERENCES pedido(id_pedido)
+    instalador VARCHAR(70) NOT NULL,
+    entregador VARCHAR(70) NOT NULL,
+    CONSTRAINT fk_agendamento_cliente FOREIGN KEY (cliente) REFERENCES cliente(id_cliente),
+    CONSTRAINT fk_agendamento_pedido FOREIGN KEY (pedido) REFERENCES pedido(id_pedido),
+    CONSTRAINT fk_entr FOREIGN KEY (entregadores) REFERENCES entregadores(nome),
+    CONSTRAINT fk_inst FOREIGN KEY (instalador) REFERENCES instalador(nome)
 );
 
 CREATE TABLE vendas_mensais(
-    id_vendas INT PRIMARY KEY,
-    total DECIMAL(10,2) NOT NULL
+    id_vendas INT,
+    total DECIMAL(10,2) NOT NULL,
+    qtd_fisica INTEGER,
+    CONSTRAINT vendas_mensais_pkey FOREIGN KEY (id_vendas)
 );
 
-CREATE OR REPLACE PROCEDURE upt_estoque(p_id_estoque INT, p_qtd_prod INT, p_valor_total DECIMAL)
-AS $$
-BEGIN
-    UPDATE produto_rotativo SET quantidade = quantidade - p_qtd_prod WHERE id_estoque = p_id_estoque;
-    UPDATE vendas_mensais SET total = total + p_valor_total WHERE id_vendas = 1; -- Exemplo com ID fixo 1
-END;
-$$ LANGUAGE plpgsql;
+CREATE TABLE public.orcamento (
+id_orcamento integer NOT NULL,
+nome_cliente VARCHAR(100), 
+id_cliente integer, 
+telefone VARCHAR(13), 
+endereco VARCHAR(170), 
+nome_materiais text[], 
+id_materiais text[], 
+qtd_material text[], 
+valor_total numeric(10,2),
+vendedor integer, 
+tipo_atendimento VARCHAR(20), 
+CONSTRAINT orcamento_pkey PRIMARY KEY (id_orcamento), 
+CONSTRAINT fk_vendedor FOREIGN KEY (vendedor) REFERENCES public.usuario (id_usuario) 
+);
 
-CREATE OR REPLACE FUNCTION func_upt_pedido()
+CREATE OR REPLACE FUNCTION id_randomico(tipocargo character varying)
 RETURNS TRIGGER AS $$
-BEGIN 
-    IF NEW.status_pedido = TRUE AND OLD.status_pedido = FALSE THEN
-        -- Como exemplo, buscando o item associado
-        CALL upt_estoque(NEW.item, 1, NEW.valor_total); 
-    END IF;
-    RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-CREATE OR REPLACE TRIGGER Baixa_estoque
-AFTER UPDATE ON pedido
-FOR EACH ROW 
-EXECUTE FUNCTION func_upt_pedido();
-
--- Função auxiliar para simular o comportamento da procedure interna que você chamava
-CREATE OR REPLACE FUNCTION id_randomico(tipocargo varchar(15))
-RETURNS INTEGER AS $$
 DECLARE
     rand INTEGER;
     num INTEGER := 1;
@@ -143,22 +162,55 @@ DECLARE
     val INTEGER;
 BEGIN
     val := id_randomico(NEW.cargo);
-    
     CASE NEW.cargo
-        WHEN 'estoquista' THEN
+		WHEN 'estoquista' THEN
             INSERT INTO estoquista(id_estoquista, usuario, nome) VALUES(val, NEW.id_user, NEW.nome);
         WHEN 'vendedor' THEN
-            INSERT INTO vendedor(id_vendedor, usuario, nome, qtd_clientes) VALUES(val, NEW.id_user, NEW.nome, 0);
+            INSERT INTO vendedor(id_vendedor, usuario, nome) VALUES(val, NEW.id_user, NEW.nome);
         WHEN 'financeiro' THEN
-            INSERT INTO vendedor(id_financeiro, nome, usuario) VALUES(val, NEW.nome, id_user);
-        ELSE
+            INSERT INTO financeiro(id_financeiro, nome, usuario) VALUES(val, NEW.nome, NEW.id_user);
+        WHEN 'gestor' THEN
             INSERT INTO gestor(id_gestor, usuario, nome) VALUES(val, NEW.id_user, NEW.nome);
+		ELSE
+			
     END CASE;
+
     RETURN NEW; 
-END;
+
+END; 
 $$ LANGUAGE plpgsql;
 
 CREATE OR REPLACE TRIGGER usuario_insert
 AFTER INSERT ON usuario
 FOR EACH ROW
 EXECUTE FUNCTION func_evento();
+
+CREATE OR REPLACE PROCEDURE public.upt_estoque(
+    IN p_tipo VARCHAR,
+    IN p_id integer,
+    IN p_qdt_prod integer,
+    IN p_valor_total numeric
+)
+LANGUAGE plpgsql AS $$ BEGIN
+    CASE LOWER(TRIM(COALESCE(p_tipo, '')))
+    WHEN 'fixo' THEN
+    UPDATE produto_fixo
+       SET quantidade = COALESCE(quantidade, 0) - p_qdt_prod
+     WHERE id_insumo = p_id;
+      UPDATE vendas_mensais
+       SET total = COALESCE(total, 0) + p_valor_total
+     WHERE id_vendas = 1;
+	 DELETE FROM pedido WHERE id_pedido = p_id; 
+WHEN 'rotativo' THEN
+    UPDATE produto_rotativo
+       SET quantidade = COALESCE(quantidade, 0) - p_qdt_prod
+     WHERE id_estoque = p_id_estoque;
+    UPDATE vendas_mensais
+       SET total = COALESCE(total, 0) + p_valor_total
+     WHERE id_vendas = 1;
+	 DELETE FROM pedido WHERE id_pedido = p_id;
+ELSE
+   END CASE;
+END;
+$$;
+
